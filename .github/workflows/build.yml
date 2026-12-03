@@ -2,6 +2,10 @@
 name: build
 on: workflow_dispatch
 jobs:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
   apk:
     runs-on: ubuntu-latest
     steps:
