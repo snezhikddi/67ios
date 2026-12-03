@@ -2,6 +2,8 @@ package ru.zipply.ios.ui
 
 import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -10,16 +12,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryFull
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SignalWifi4Bar
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,20 +38,24 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import ru.zipply.ios.util.AppEntry
 import ru.zipply.ios.util.Prefs
 import ru.zipply.ios.util.launchApp
 import ru.zipply.ios.util.loadApps
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-private fun Modifier.glass(radius: Int = 26): Modifier = this
-    .then(
-        if (Build.VERSION.SDK_INT >= 31) Modifier.blur(20.dp) else Modifier
-    )
-    .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(radius.dp))
-    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(radius.dp))
+private val GlassShape = RoundedCornerShape(26.dp)
+private val GlassBorder = RoundedCornerShape(26.dp)
+
+private fun Modifier.glass(radius: Int = 26): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    val base = if (Build.VERSION.SDK_INT >= 31) this.blur(18.dp) else this
+    return base
+        .background(Color.White.copy(alpha = 0.16f), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -62,8 +66,8 @@ fun HomeScreen(
     onControlCenter: () -> Unit,
 ) {
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
-    val cols = prefs.cols
-    val rows = prefs.rows
+    val cols = prefs.cols.coerceIn(3, 6)
+    val rows = prefs.rows.coerceIn(4, 8)
     var labels by remember { mutableStateOf(prefs.labels) }
     var dock by remember { mutableStateOf(prefs.dock) }
     var query by remember { mutableStateOf("") }
@@ -72,22 +76,29 @@ fun HomeScreen(
     var now by remember { mutableStateOf(LocalDateTime.now()) }
 
     LaunchedEffect(Unit) {
-        now = LocalDateTime.now()
-        while (true) { delay(1000); now = LocalDateTime.now() }
+        while (true) {
+            now = LocalDateTime.now()
+            delay(1000)
+        }
     }
 
     LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) { loadApps(ctx, ctx.packageName) }
-        if (dock.isEmpty()) dock = apps.take(4).map { it.pkg }.toSet()
+        apps = withContext(Dispatchers.IO) {
+            runCatching { loadApps(ctx, ctx.packageName) }.getOrDefault(emptyList())
+        }
+        if (dock.isEmpty()) {
+            dock = apps.take(4).map { it.pkg }.toSet()
+            prefs.dock = dock
+        }
     }
 
     val wallpaper: ImageBitmap? = remember {
         runCatching {
-            val d = WallpaperManager.getInstance(ctx).drawable
-            android.graphics.Bitmap.createBitmap(1080, 1920, android.graphics.Bitmap.Config.ARGB_8888).also {
-                d.setBounds(0, 0, 1080, 1920)
-                d.draw(android.graphics.Canvas(it))
-            }.asImageBitmap()
+            val d = WallpaperManager.getInstance(ctx).drawable ?: return@runCatching null
+            val bmp = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, 1080, 1920)
+            d.draw(Canvas(bmp))
+            bmp.asImageBitmap()
         }.getOrNull()
     }
 
@@ -118,7 +129,7 @@ fun HomeScreen(
                     Spacer(Modifier.width(14.dp))
                     Icon(
                         Icons.Filled.Tune, null, tint = Color.White,
-                        modifier = Modifier.size(20.dp).clickable { onControlCenter() }
+                        modifier = Modifier.size(22.dp).clickable { onControlCenter() }
                     )
                 }
             }
@@ -147,8 +158,6 @@ fun HomeScreen(
                                 val app = pages[page].getOrNull(r * cols + c)
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     if (app != null) {
-                                        AppIcon(app, labels) { launchApp(ctx, app.pkg) }
-                                            .let { }
                                         AppTile(
                                             entry = app,
                                             showLabel = labels,
@@ -179,8 +188,7 @@ fun HomeScreen(
             }
 
             Box(
-                Modifier.fillMaxWidth().height(38.dp).glass(19)
-                    .clickable { searchOpen = true },
+                Modifier.fillMaxWidth().height(38.dp).glass(19).clickable { searchOpen = true },
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -204,16 +212,20 @@ fun HomeScreen(
         }
 
         if (searchOpen) {
-            SearchSheet(query, { query = it }, filtered) { app ->
-                searchOpen = false; query = ""; launchApp(ctx, app.pkg)
-            } onClose@{
-                searchOpen = false; query = ""
-            }
+            SearchSheet(query, { query = it }, filtered,
+                onPick = { app ->
+                    searchOpen = false; query = ""; launchApp(ctx, app.pkg)
+                },
+                onClose = {
+                    searchOpen = false; query = ""
+                }
+            )
         }
 
         selected?.let { app ->
             AppMenu(
                 app = app,
+                inDock = app.pkg in dock,
                 onDismiss = { selected = null },
                 onOpen = { selected = null; launchApp(ctx, app.pkg) },
                 onInfo = {
@@ -232,10 +244,10 @@ fun HomeScreen(
                     prefs.dock = dock
                     selected = null
                 },
-                inDock = app.pkg in dock,
-                onSettings = {
+                onLabels = {
+                    labels = !labels
+                    prefs.labels = labels
                     selected = null
-                    labels = !labels; prefs.labels = labels
                 }
             )
         }
@@ -250,7 +262,8 @@ private fun AppTile(entry: AppEntry, showLabel: Boolean, onClick: () -> Unit, on
         modifier = Modifier.width(72.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Image(
-            bitmap = entry.icon, contentDescription = entry.label,
+            bitmap = entry.icon,
+            contentDescription = entry.label,
             modifier = Modifier.size(58.dp).clip(RoundedCornerShape(14.dp))
         )
         if (showLabel) {
@@ -267,7 +280,7 @@ private fun AppTile(entry: AppEntry, showLabel: Boolean, onClick: () -> Unit, on
 private fun AppMenu(
     app: AppEntry, inDock: Boolean,
     onDismiss: () -> Unit, onOpen: () -> Unit, onInfo: () -> Unit,
-    onDock: () -> Unit, onSettings: () -> Unit,
+    onDock: () -> Unit, onLabels: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -277,23 +290,20 @@ private fun AppMenu(
                 TextButton(onOpen) { Text("Открыть") }
                 TextButton(onInfo) { Text("О приложении") }
                 TextButton(onDock) { Text(if (inDock) "Убрать из дока" else "Добавить в док") }
-                TextButton(onSettings) { Text("Переключить подписи") }
+                TextButton(onLabels) { Text("Переключить подписи") }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text("Закрыть") } }
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchSheet(
     query: String, onQuery: (String) -> Unit,
     results: List<AppEntry>, onPick: (AppEntry) -> Unit, onClose: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(0.75f)).clickable(onClose)) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp).clickable(enabled = false) {}
-        ) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(0.75f)).clickable(onClick = onClose)) {
+        Column(Modifier.fillMaxSize().padding(20.dp).statusBarsPadding()) {
             OutlinedTextField(
                 value = query, onValueChange = onQuery,
                 placeholder = { Text("Поиск приложений") },
