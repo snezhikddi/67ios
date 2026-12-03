@@ -43,3 +43,17 @@
         </service>
     </application>
 </manifest>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+...
+<application
+    android:name=".ZipplyApp"
+    android:icon="@drawable/ic_launcher"
+    android:label="ZipplyOS"
+    android:theme="@style/Theme.ZipplyOS">
+
+    <activity
+        android:name=".CrashActivity"
+        android:process=":crash"
+        android:exported="false"
+        android:theme="@style/Theme.ZipplyOS" />
+    ...
